@@ -66,6 +66,11 @@ spec:
               mountPath: /default-assets
       containers:
         - env:
+            - name: ALLOW_EMAIL_CHANGE
+              valueFrom:
+                configMapKeyRef:
+                  key: ALLOW_EMAIL_CHANGE
+                  name: env
             - name: ALLOW_EMAIL_LOGIN
               valueFrom:
                 configMapKeyRef:

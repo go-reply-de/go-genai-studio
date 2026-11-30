@@ -79,8 +79,17 @@ export async function startHardening<R extends CappedRole>({
         return new Set((files ?? []).map((file) => file.file_id));
       },
       findAgentFileIds: (fileIds) => runAsSystem(() => findAgentFileIds(fileIds)),
+      // An orphan never got a files row, so only this upload's own vectors can exist.
       deleteVectors: (userId, fileId) =>
-        deleteRagFile({ userId, file: { file_id: fileId, embedded: true } }),
+        deleteRagFile({
+          userId,
+          file: {
+            file_id: fileId,
+            embedded: true,
+            embeddingOwnersComplete: true,
+            unrecordedUpload: true,
+          },
+        }),
     },
   );
 }
