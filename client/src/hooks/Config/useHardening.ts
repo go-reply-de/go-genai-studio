@@ -2,8 +2,9 @@ import { useEffect } from 'react';
 import type { TStartupConfig } from 'librechat-data-provider';
 import { installSpeechSettingsLock } from '~/utils/speechSettingsLock';
 import { installFaviconFallback } from '~/utils/faviconPlaceholder';
-import { installLocalVoiceGuard } from '~/utils/speechGuard';
 import { installFeedbackTextHint } from '~/utils/feedbackTextHint';
+import { installLocalVoiceGuard } from '~/utils/speechGuard';
+import { installLocalMonaco } from '~/utils/localMonaco';
 import useLocalSpeechOnly from './useLocalSpeechOnly';
 import i18n from '~/locales/i18n';
 
@@ -39,6 +40,7 @@ export default function useHardening(startupConfig?: TStartupConfig) {
     if (!strictBrowserEgress) {
       return;
     }
+    void installLocalMonaco();
     return installFaviconFallback(document);
   }, [strictBrowserEgress]);
 

@@ -214,6 +214,8 @@ describe('createStrictBrowserEgress', () => {
     expect(headerValues(await rawHeaders(app, '/stream'), 'Content-Security-Policy')).toEqual([
       STRICT_EGRESS_POLICY,
     ]);
+    expect(STRICT_EGRESS_POLICY).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+    expect(STRICT_EGRESS_POLICY).toContain("style-src 'self' 'unsafe-inline'");
     expect(STRICT_EGRESS_POLICY).toContain("img-src 'self' data: blob:");
     expect(STRICT_EGRESS_POLICY).toContain("connect-src 'self'");
   });
@@ -264,6 +266,7 @@ describe('startHardening', () => {
     expect(config.headers['content-security-policy']).toBeUndefined();
     expect(config.headers['permissions-policy']).toBeUndefined();
     await request(app).post('/api/files/speech/stt').expect(200);
+    await request(app).get('/assets/monaco/vs/loader.js').expect(404);
     expect(tracked.findRolesByNames).not.toHaveBeenCalled();
   });
 
@@ -286,5 +289,8 @@ describe('startHardening', () => {
     expect(config.headers['content-security-policy']).toBe(STRICT_EGRESS_POLICY);
     expect(config.headers['permissions-policy']).toBe(STRICT_PERMISSIONS_POLICY);
     await request(app).post('/api/files/speech/stt').expect(403);
+    const editor = await request(app).get('/assets/monaco/vs/loader.js').expect(200);
+    expect(editor.headers['content-type']).toContain('javascript');
+    await request(app).get('/assets/monaco/vs/missing.js').expect(404);
   });
 });
