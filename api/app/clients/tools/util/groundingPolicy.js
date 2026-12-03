@@ -241,11 +241,12 @@ function snapPast(text, position, limit) {
   }
 }
 
+/** Adjacent single anchors, never a group: Gemini sometimes fails to copy a group and searches again. */
 function anchorFor(entryIndices, turn) {
-  const anchors = [...entryIndices]
+  return [...entryIndices]
     .sort((a, b) => a - b)
-    .map((index) => `\\ue202turn${turn}search${index}`);
-  return anchors.length === 1 ? anchors[0] : `\\ue200${anchors.join('')}\\ue201`;
+    .map((index) => `\\ue202turn${turn}search${index}`)
+    .join('');
 }
 
 /** The answer body with a LibreChat citation anchor behind every passage Google attributes to a

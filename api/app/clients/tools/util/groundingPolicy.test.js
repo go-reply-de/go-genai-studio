@@ -334,7 +334,7 @@ describe('anchorClaims', () => {
     expect(body).toBe(`${text} \\ue202turn0search0`);
   });
 
-  test('groups several sources behind one passage', () => {
+  test('puts single anchors side by side for several sources behind one passage', () => {
     const text = 'Apixaban wird auf 2,5 mg reduziert.';
 
     const body = anchorClaims({
@@ -345,7 +345,7 @@ describe('anchorClaims', () => {
       numbering: new Map(),
     });
 
-    expect(body).toBe(`${text} \\ue200\\ue202turn0search0\\ue202turn0search1\\ue201`);
+    expect(body).toBe(`${text} \\ue202turn0search0\\ue202turn0search1`);
   });
 
   test('numbers an anchor by the source list, not by the search result order', () => {
