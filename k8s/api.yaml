@@ -716,9 +716,6 @@ spec:
             - mountPath: /app/librechat.yaml
               name: config
               subPath: librechat.yaml
-            - mountPath: /app/api/app/clients/tools/manifest.json
-              name: plugin-manifest
-              subPath: manifest.json
             # Web grounding's exclusion list (terraform grounding_exclude_domains); read at
             # start via subPath, so a change needs a restart. Absent, no hosts are excluded.
             - mountPath: /app/api/app/clients/tools/grounding-sources.json
@@ -752,12 +749,6 @@ spec:
                 path: librechat.yaml
             name: config
           name: config
-        - configMap:
-            items:
-              - key: manifest.json
-                path: manifest.json
-            name: plugin-manifest
-          name: plugin-manifest
         - configMap:
             items:
               - key: grounding-sources.json
