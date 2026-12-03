@@ -241,12 +241,11 @@ function snapPast(text, position, limit) {
   }
 }
 
-/** Adjacent single anchors, never a group: Gemini sometimes fails to copy a group and searches again. */
+/** Plain-text anchors such as `[turn0search0, turn0search1]`, which the client shows as chips.
+ * Gemini sometimes breaks off when it has to copy a private-use anchor character and searches again. */
 function anchorFor(entryIndices, turn) {
-  return [...entryIndices]
-    .sort((a, b) => a - b)
-    .map((index) => `\\ue202turn${turn}search${index}`)
-    .join('');
+  const ids = [...entryIndices].sort((a, b) => a - b).map((index) => `turn${turn}search${index}`);
+  return `[${ids.join(', ')}]`;
 }
 
 /** The answer body with a LibreChat citation anchor behind every passage Google attributes to a

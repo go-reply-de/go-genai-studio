@@ -6,10 +6,33 @@ const SAME_START = 40;
 const textOf = (part) => (typeof part?.text === 'string' ? part.text : (part?.text?.value ?? ''));
 const startOf = (part) => textOf(part).replace(/\s+/g, ' ').trim().slice(0, SAME_START);
 
+/** A citation anchor of the grounding tool, as plain text or private-use character. */
+const ANCHOR = /\[turn\d+search\d+|\\ue202turn|\ue202turn/;
+const isSearch = (part) =>
+  part?.type === ContentTypes.TOOL_CALL && part.tool_call?.name === 'web_grounding_enterprise';
+
+/** Text written from search results that lost its anchors and broke off into another search,
+ * after which the answer was written again. */
+function brokeOffIntoSearch(parts, index) {
+  if (ANCHOR.test(textOf(parts[index]))) {
+    return false;
+  }
+  const searched = parts
+    .slice(0, index)
+    .some((p) => isSearch(p) && ANCHOR.test(String(p.tool_call.output ?? '')));
+  const rest = parts.slice(index + 1);
+  const next = rest.findIndex((p) => p?.type !== ContentTypes.THINK);
+  return (
+    searched &&
+    isSearch(rest[next]) &&
+    rest.slice(next + 1).some((p) => p?.type === ContentTypes.TEXT)
+  );
+}
+
 /**
- * Gemini sometimes breaks off an answer mid-sentence (for instance after browsing a page) and
- * writes it again from the start in a new text part. Drops the broken-off attempt, so the
- * answer is saved once; thinking between the two attempts stays.
+ * Gemini sometimes breaks off an answer mid-sentence (for instance after browsing a page, or
+ * when copying a citation anchor) and writes it again in a new text part. Drops the broken-off
+ * attempt, so the answer is saved once; thinking and tool calls between the attempts stay.
  * @param {Array<Record<string, unknown>>} parts
  */
 function dropRestartedText(parts) {
@@ -21,12 +44,12 @@ function dropRestartedText(parts) {
       return true;
     }
     const next = parts.slice(index + 1).find((p) => p?.type !== ContentTypes.THINK);
-    return !(
+    const restarted =
       next?.type === ContentTypes.TEXT &&
       startOf(part).length === SAME_START &&
       startOf(next) === startOf(part) &&
-      textOf(next).length > textOf(part).length
-    );
+      textOf(next).length > textOf(part).length;
+    return !(restarted || brokeOffIntoSearch(parts, index));
   });
 }
 
