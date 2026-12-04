@@ -1,11 +1,16 @@
 import React from 'react';
 import { RecoilRoot, useRecoilValue } from 'recoil';
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { MutableSnapshot } from 'recoil';
 import { FAVICON_PLACEHOLDER } from '~/utils/faviconPlaceholder';
 import useHardening from '../useHardening';
 import store from '~/store';
+
+const mockLoaderConfig = jest.fn();
+jest.mock('@monaco-editor/react', () => ({
+  loader: { config: (...args: unknown[]) => mockLoaderConfig(...args) },
+}));
 
 type Voice = Pick<SpeechSynthesisVoice, 'name' | 'lang' | 'localService'>;
 
@@ -61,6 +66,7 @@ let synth: FakeSynthesis;
 
 beforeEach(() => {
   localStorage.clear();
+  mockLoaderConfig.mockClear();
   synth = new FakeSynthesis();
   Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
 });
@@ -82,9 +88,10 @@ describe('useHardening', () => {
     });
     expect(synth.getVoices()).toHaveLength(2);
     expect(failFavicon().src).toContain('google.com/s2/favicons');
+    expect(mockLoaderConfig).not.toHaveBeenCalled();
   });
 
-  it('keeps read-aloud on local voices and turns off what leaves the device', () => {
+  it('keeps read-aloud on local voices and turns off what leaves the device', async () => {
     const { result, unmount } = render({
       ...baseConfig,
       speechLocalOnly: true,
@@ -100,6 +107,11 @@ describe('useHardening', () => {
     });
     expect(synth.getVoices().map((voice) => voice.name)).toEqual(['Anna']);
     expect(failFavicon().src).toBe(FAVICON_PLACEHOLDER);
+    await waitFor(() =>
+      expect(mockLoaderConfig).toHaveBeenCalledWith({
+        paths: { vs: new URL('assets/monaco/vs', document.baseURI).href },
+      }),
+    );
 
     unmount();
     expect(synth.getVoices()).toHaveLength(2);

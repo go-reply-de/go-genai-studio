@@ -49,6 +49,50 @@ describe('dropRestartedText', () => {
     expect(dropRestartedText([first, shorter])).toEqual([first, shorter]);
   });
 
+  test('drops text that lost its anchors and broke off into a repeat search', () => {
+    const search = (turn) => ({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: {
+        id: `call_${turn}`,
+        name: 'web_grounding_enterprise',
+        output: `Bis 4,5 h. [turn${turn}search0]`,
+      },
+    });
+    const brokenOff = text('Im AWMF-Leitlinienregister existiert keine eigenständige Leitlinie.');
+    const full = text('Im AWMF-Register gibt es keine eigene Leitlinie. [turn1search0] Bis 4,5 h.');
+    const parts = [search(0), think('Kopieren'), brokenOff, search(1), think('Nochmal'), full];
+
+    expect(dropRestartedText(parts)).toEqual([
+      search(0),
+      think('Kopieren'),
+      search(1),
+      think('Nochmal'),
+      full,
+    ]);
+  });
+
+  test('keeps anchored text before a second search, and the last text in any case', () => {
+    const first = {
+      type: ContentTypes.TOOL_CALL,
+      tool_call: {
+        id: 'call_0',
+        name: 'web_grounding_enterprise',
+        output: 'A gilt. [turn0search0]',
+      },
+    };
+    const second = { ...first, tool_call: { ...first.tool_call, id: 'call_1' } };
+    const anchored = text('A gilt. [turn0search0] Dazu suche ich noch B.');
+    const unfinished = text('Nach der zweiten Suche ohne Anker');
+
+    expect(dropRestartedText([first, anchored, second, text('B gilt.')])).toEqual([
+      first,
+      anchored,
+      second,
+      text('B gilt.'),
+    ]);
+    expect(dropRestartedText([first, unfinished, second])).toEqual([first, unfinished, second]);
+  });
+
   test('leaves short parts alone, since a few equal characters prove nothing', () => {
     const parts = [text('Ja.'), text('Ja. Und mehr dazu.')];
 

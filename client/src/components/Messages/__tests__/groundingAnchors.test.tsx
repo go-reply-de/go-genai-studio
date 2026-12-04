@@ -47,6 +47,37 @@ describe('anchors written as [turn0search0, …]', () => {
   });
 });
 
+describe('single anchors side by side', () => {
+  it('reads them as one group', () => {
+    expect(
+      asAnchors('Bis 2 h. \\ue202turn0search0\\ue202turn0search1 Bis 6 h. \\ue202turn0search1'),
+    ).toBe(
+      'Bis 2 h. \\ue200\\ue202turn0search0\\ue202turn0search1\\ue201 Bis 6 h. \\ue202turn0search1',
+    );
+    expect(asAnchors('Als Zeichen \ue202turn0search0\ue202turn0search1.')).toBe(
+      'Als Zeichen \\ue200\ue202turn0search0\ue202turn0search1\\ue201.',
+    );
+  });
+
+  it('leaves an existing group as it is', () => {
+    const group = 'Alt. \\ue200\\ue202turn0search0\\ue202turn0search1\\ue201';
+    expect(asAnchors(group)).toBe(group);
+    expect(asAnchors('Alt. \ue200\ue202turn0search0\ue202turn0search1\ue201')).toBe(
+      'Alt. \ue200\ue202turn0search0\ue202turn0search1\ue201',
+    );
+  });
+
+  it('shows them as one chip', async () => {
+    renderAnswer(
+      'Klare Flüssigkeiten bis 2 h. \\ue202turn0search0\\ue202turn0search1 Feste Kost bis 6 h. \\ue202turn0search1',
+    );
+
+    expect(await screen.findByRole('link', { name: 'awmf.org +1' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(screen.queryByText(/turn0search/)).not.toBeInTheDocument();
+  });
+});
+
 describe('groups written as \\ue200entity|…\\ue201', () => {
   it('reads them as the anchors they stand for', () => {
     expect(

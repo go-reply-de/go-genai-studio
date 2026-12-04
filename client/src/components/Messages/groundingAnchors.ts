@@ -14,10 +14,16 @@ const anchorsFor = (list: string) => {
   return ids.length > 1 ? `\\ue200${anchors}\\ue201` : anchors;
 };
 
+/** The grounding tool writes several sources as single anchors side by side, since Gemini
+ * sometimes fails to copy a group; show them as one chip. Existing groups stay as they are. */
+const GROUP_OR_RUN =
+  /((?:\ue200|\\ue200)[\s\S]*?(?:\ue201|\\ue201))|((?:(?:\ue202|\\ue202)turn\d+search\d+){2,})/g;
+
 export const asAnchors = (text: string) =>
   text
     .replace(BRACKET_ANCHORS, (_, list: string) => anchorsFor(list))
-    .replace(ENTITY_ANCHORS, (_, list: string) => anchorsFor(list));
+    .replace(ENTITY_ANCHORS, (_, list: string) => anchorsFor(list))
+    .replace(GROUP_OR_RUN, (match, group?: string) => (group ? match : `\\ue200${match}\\ue201`));
 
 export const groundingAnchorsPlugin: Pluggable = () => (tree) => {
   visit(tree, 'text', (node: { value: string }) => {

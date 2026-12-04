@@ -1,8 +1,9 @@
-import { runAsSystem } from '@librechat/data-schemas';
+import { logger, runAsSystem } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
 import type { Application } from 'express';
 import type { CappedRole, RolePermissionCapMethods } from './caps';
 import type { StartupConfigFlags } from './config';
+import { createLocalMonaco, findMonacoVsDir, LOCAL_MONACO_ROUTE } from './monaco';
 import { createStrictBrowserEgress, isStrictBrowserEgress } from './egress';
 import { createSpeechAccessGate, isSpeechLocalOnly } from './speech';
 import { stripRequestsFromConsoleErrors } from './logs';
@@ -46,6 +47,12 @@ export async function startHardening<R extends CappedRole>({
   const speechLocalOnly = isSpeechLocalOnly();
   if (strictBrowserEgress) {
     app.use(createStrictBrowserEgress());
+    const monacoDir = findMonacoVsDir();
+    if (monacoDir != null) {
+      app.use(LOCAL_MONACO_ROUTE, createLocalMonaco(monacoDir));
+    } else {
+      logger.warn('[hardening] monaco-editor is not installed; the code editor cannot load.');
+    }
   }
   if (speechLocalOnly) {
     app.use('/api/files/speech', createSpeechAccessGate());
@@ -79,8 +86,17 @@ export async function startHardening<R extends CappedRole>({
         return new Set((files ?? []).map((file) => file.file_id));
       },
       findAgentFileIds: (fileIds) => runAsSystem(() => findAgentFileIds(fileIds)),
+      // An orphan never got a files row, so only this upload's own vectors can exist.
       deleteVectors: (userId, fileId) =>
-        deleteRagFile({ userId, file: { file_id: fileId, embedded: true } }),
+        deleteRagFile({
+          userId,
+          file: {
+            file_id: fileId,
+            embedded: true,
+            embeddingOwnersComplete: true,
+            unrecordedUpload: true,
+          },
+        }),
     },
   );
 }

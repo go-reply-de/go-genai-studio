@@ -2,15 +2,23 @@ import type { RequestHandler, Response } from 'express';
 import { isEnabled } from '~/utils/common';
 
 /**
- * Fetch directives only. Browsers enforce every Content-Security-Policy header a response
- * carries, so this narrows whatever other policy is sent instead of replacing it.
+ * Limits where the page loads from and sends to, not how its own code runs: the shell has
+ * inline scripts and the HEIC converter compiles with `new Function`. Browsers enforce
+ * every Content-Security-Policy header a response carries, so this narrows whatever other
+ * policy is sent instead of replacing it.
  */
 export const STRICT_EGRESS_POLICY: string = [
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "worker-src 'self' blob: data:",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self'",
   "frame-src 'self' blob: data: about:",
+  "form-action 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
 ].join('; ');
 
 /** Also blocks browser speech recognition, which streams audio to the browser vendor. */

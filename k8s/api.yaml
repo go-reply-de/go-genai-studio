@@ -66,6 +66,11 @@ spec:
               mountPath: /default-assets
       containers:
         - env:
+            - name: ALLOW_EMAIL_CHANGE
+              valueFrom:
+                configMapKeyRef:
+                  key: ALLOW_EMAIL_CHANGE
+                  name: env
             - name: ALLOW_EMAIL_LOGIN
               valueFrom:
                 configMapKeyRef:
@@ -135,11 +140,12 @@ spec:
                 configMapKeyRef:
                   key: APP_TITLE
                   name: env
-            - name: ADMIN_PANEL_URL
-              valueFrom:
-                configMapKeyRef:
-                  key: ADMIN_PANEL_URL
-                  name: env
+            # Goes with its env.yaml key: a reference to a missing key keeps the pod from starting.
+            - name: ADMIN_PANEL_URL ###_ADMIN_ONLY###
+              valueFrom: ###_ADMIN_ONLY###
+                configMapKeyRef: ###_ADMIN_ONLY###
+                  key: ADMIN_PANEL_URL ###_ADMIN_ONLY###
+                  name: env ###_ADMIN_ONLY###
             - name: ASSISTANTS_API_KEY
               valueFrom:
                 configMapKeyRef:
@@ -280,6 +286,11 @@ spec:
                 configMapKeyRef:
                   key: EMAIL_USERNAME
                   name: env
+            - name: ENABLE_INSIGHTS
+              valueFrom:
+                configMapKeyRef:
+                  key: ENABLE_INSIGHTS
+                  name: env
             - name: FEEDBACK_DATASET
               valueFrom:
                 configMapKeyRef:
@@ -289,6 +300,11 @@ spec:
               valueFrom:
                 configMapKeyRef:
                   key: FILE_RETENTION_SWEEP_INTERVAL_MS
+                  name: env
+            - name: FILE_RETENTION_SWEEP_MAX_ATTEMPTS
+              valueFrom:
+                configMapKeyRef:
+                  key: FILE_RETENTION_SWEEP_MAX_ATTEMPTS
                   name: env
             - name: FILE_UPLOAD_IP_MAX
               valueFrom:
@@ -362,6 +378,11 @@ spec:
                 secretKeyRef:
                   key: JWT_SECRET
                   name: librechat-credentials-env
+            - name: LANGFUSE_TRACING_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  key: LANGFUSE_TRACING_ENABLED
+                  name: env
             - name: LDAP_BIND_CREDENTIALS
               valueFrom:
                 configMapKeyRef:
@@ -590,6 +611,11 @@ spec:
                 configMapKeyRef:
                   key: ROLE_PERMISSION_CAPS
                   name: env
+            - name: SCHEDULES_DISABLED
+              valueFrom:
+                configMapKeyRef:
+                  key: SCHEDULES_DISABLED
+                  name: env
             - name: SPEECH_LOCAL_ONLY
               valueFrom:
                 configMapKeyRef:
@@ -690,9 +716,6 @@ spec:
             - mountPath: /app/librechat.yaml
               name: config
               subPath: librechat.yaml
-            - mountPath: /app/api/app/clients/tools/manifest.json
-              name: plugin-manifest
-              subPath: manifest.json
             # Web grounding's exclusion list (terraform grounding_exclude_domains); read at
             # start via subPath, so a change needs a restart. Absent, no hosts are excluded.
             - mountPath: /app/api/app/clients/tools/grounding-sources.json
@@ -726,12 +749,6 @@ spec:
                 path: librechat.yaml
             name: config
           name: config
-        - configMap:
-            items:
-              - key: manifest.json
-                path: manifest.json
-            name: plugin-manifest
-          name: plugin-manifest
         - configMap:
             items:
               - key: grounding-sources.json
@@ -864,16 +881,16 @@ metadata:
   annotations:
     iam.gke.io/gcp-service-account: ###_K8S_SA_EMAIL###
 ---
-# Without this, a node drain can evict every api pod at once. maxUnavailable 1
-# drains one at a time, so one keeps serving. Expressed as maxUnavailable rather
-# than minAvailable so a single-replica environment can still be drained.
+# rwo runs a single api pod, so an eviction is an outage: it follows the stores'
+# STORE_MIN_AVAILABLE. rwx runs several, and draining one at a time keeps one serving.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: api
   namespace: ###_GKE_NAMESPACE###
 spec:
-  maxUnavailable: 1
+  minAvailable: ###_STORE_MIN_AVAILABLE### ###_RWO_ONLY###
+  maxUnavailable: 1 ###_RWX_ONLY###
   selector:
     matchLabels:
       app: api

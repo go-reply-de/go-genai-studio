@@ -233,7 +233,7 @@ describe('anchorClaims', () => {
       turn: 2,
     });
 
-    expect(body).toBe('Bis 4,5 h nach Symptombeginn. \\ue202turn2search0 Danach nicht.');
+    expect(body).toBe('Bis 4,5 h nach Symptombeginn. [turn2search0] Danach nicht.');
   });
 
   test('keeps bold text intact when the passage ends inside it', () => {
@@ -248,7 +248,7 @@ describe('anchorClaims', () => {
     });
 
     expect(body).toBe(
-      '**Schleifendiuretika (bei erhaltener Nierenfunktion):** \\ue202turn0search0 Furosemid i.v.',
+      '**Schleifendiuretika (bei erhaltener Nierenfunktion):** [turn0search0] Furosemid i.v.',
     );
   });
 
@@ -263,9 +263,7 @@ describe('anchorClaims', () => {
       numbering: new Map(),
     });
 
-    expect(body).toBe(
-      '*Ziel: Kalium aus dem Körper entfernen.* \\ue202turn0search0\n\nEKG überwachen.',
-    );
+    expect(body).toBe('*Ziel: Kalium aus dem Körper entfernen.* [turn0search0]\n\nEKG überwachen.');
   });
 
   test('leaves the opening marker of the next bold text alone', () => {
@@ -279,7 +277,7 @@ describe('anchorClaims', () => {
       numbering: new Map(),
     });
 
-    expect(body).toBe('Kalium senken. \\ue202turn0search0 **Wichtig:** EKG überwachen.');
+    expect(body).toBe('Kalium senken. [turn0search0] **Wichtig:** EKG überwachen.');
   });
 
   test('gives every attributed sentence its own anchor', () => {
@@ -297,7 +295,7 @@ describe('anchorClaims', () => {
     });
 
     expect(body).toBe(
-      'Feste Nahrung bis 6 h vorher. \\ue202turn0search0 Klare Flüssigkeit bis 2 h vorher. \\ue202turn0search1',
+      'Feste Nahrung bis 6 h vorher. [turn0search0] Klare Flüssigkeit bis 2 h vorher. [turn0search1]',
     );
   });
 
@@ -312,9 +310,7 @@ describe('anchorClaims', () => {
       numbering: new Map(),
     });
 
-    expect(body).toBe(
-      'Für Ältere: Dosis 2,5 mg. Für Jüngere gilt: Dosis 2,5 mg. \\ue202turn0search0',
-    );
+    expect(body).toBe('Für Ältere: Dosis 2,5 mg. Für Jüngere gilt: Dosis 2,5 mg. [turn0search0]');
   });
 
   test('merges nested passages that cite the same source into one anchor', () => {
@@ -331,10 +327,10 @@ describe('anchorClaims', () => {
       numbering: new Map(),
     });
 
-    expect(body).toBe(`${text} \\ue202turn0search0`);
+    expect(body).toBe(`${text} [turn0search0]`);
   });
 
-  test('groups several sources behind one passage', () => {
+  test('lists several sources behind one passage in one anchor', () => {
     const text = 'Apixaban wird auf 2,5 mg reduziert.';
 
     const body = anchorClaims({
@@ -345,7 +341,7 @@ describe('anchorClaims', () => {
       numbering: new Map(),
     });
 
-    expect(body).toBe(`${text} \\ue200\\ue202turn0search0\\ue202turn0search1\\ue201`);
+    expect(body).toBe(`${text} [turn0search0, turn0search1]`);
   });
 
   test('numbers an anchor by the source list, not by the search result order', () => {
@@ -359,7 +355,7 @@ describe('anchorClaims', () => {
       numbering: new Map(),
     });
 
-    expect(body).toBe(`${text} \\ue202turn0search1`);
+    expect(body).toBe(`${text} [turn0search1]`);
   });
 
   test('gives no anchor to a search result that is not among the kept sources', () => {

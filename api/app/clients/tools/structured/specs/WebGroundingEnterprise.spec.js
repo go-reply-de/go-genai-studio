@@ -100,6 +100,16 @@ const invokeTool = (tool, turn = 0, args = { query: QUERY }) =>
   });
 
 describe('WebGroundingEnterprise', () => {
+  test('stops searching after three searches in one answer', async () => {
+    const search = stubModel([]);
+
+    const { content, artifact } = await invokeTool(toolWith(search), 3);
+
+    expect(search.asked).toHaveLength(0);
+    expect(content).toMatch(/^Suchlimit erreicht/);
+    expect(artifact).toBeUndefined();
+  });
+
   test('searches once when the search returns results', async () => {
     const search = stubModel([
       groundedResponse('Bis 4,5 h [1].\n[[QUELLEN]]\n1|awmf.org|2023|S2e', ['awmf.org']),
@@ -152,7 +162,7 @@ describe('WebGroundingEnterprise', () => {
 
     const { content } = await invokeTool(toolWith(stubModel([response])), 1);
 
-    expect(content).toContain(`${claim}. \\ue202turn1search0`);
+    expect(content).toContain(`${claim}. [turn1search0]`);
   });
 
   test('keeps a cited source the search never returned out of the Sources panel', async () => {
