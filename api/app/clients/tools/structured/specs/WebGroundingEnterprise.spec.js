@@ -205,7 +205,7 @@ describe('WebGroundingEnterprise', () => {
     expect(search.asked).toHaveLength(1);
     expect(search.asked[0]).toContain(query);
     expect(search.asked[0]).not.toMatch(/medizin|AWMF|Leitlinie|Evidenz/i);
-    expect(content).toContain('Quellen:\n1. [liverpoolfc.com]');
+    expect(content).not.toContain('Quellen:');
     expect(artifact?.web_search?.organic?.map((source) => source.title)).toEqual([
       'liverpoolfc.com',
     ]);
@@ -275,12 +275,15 @@ describe('WebGroundingEnterprise', () => {
       ),
     ]);
 
-    const { content: out } = await invokeTool(toolWith(search));
+    const { content: out, artifact } = await invokeTool(toolWith(search));
 
     expect(out).toContain('A gilt. B gilt. C gilt.');
-    expect(out).toMatch(/1\. \[awmf\.org\]\([^)]*\)[^\n]*\n2\. \[dgn\.org\]/);
+    expect(artifact.web_search.organic.map((source) => source.title)).toEqual([
+      'awmf.org',
+      'dgn.org',
+    ]);
     expect(out).not.toContain('erfunden.de');
-    expect(out).toMatch(/1 zitierte Quelle wurde entfernt/);
+    expect(out).not.toMatch(/Quellen:|Hinweis:/);
   });
 
   test('lists weak sources rather than refusing', async () => {
@@ -290,10 +293,10 @@ describe('WebGroundingEnterprise', () => {
       ]),
     ]);
 
-    const { content: out } = await invokeTool(toolWith(search));
+    const { content: out, artifact } = await invokeTool(toolWith(search));
 
     expect(out).toContain('Belastbare Evidenz fehlt.');
-    expect(out).toContain('[netdoktor.de](');
+    expect(artifact.web_search.organic.map((source) => source.title)).toEqual(['netdoktor.de']);
     expect(out).not.toMatch(/verifiziert/);
   });
 
@@ -306,10 +309,12 @@ describe('WebGroundingEnterprise', () => {
       ),
     ]);
 
-    const { content: out } = await invokeTool(toolWith(search));
+    const { artifact } = await invokeTool(toolWith(search));
 
-    expect(out).toContain('[dgn.org](');
-    expect(out).not.toContain('aok.de');
+    expect(artifact.web_search.organic.map((source) => source.title)).toEqual([
+      'awmf.org',
+      'dgn.org',
+    ]);
   });
 
   test('reports a failed search as a message instead of throwing', async () => {
@@ -393,7 +398,7 @@ describe('WebGroundingEnterprise token usage', () => {
 
     const { content: out } = await invokeInConversation(userTool(search));
 
-    expect(out).toContain('[awmf.org](');
+    expect(out).not.toMatch(/WARNUNG|fehlgeschlagen/);
   });
 });
 

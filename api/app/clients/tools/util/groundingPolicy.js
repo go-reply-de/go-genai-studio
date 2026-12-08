@@ -16,6 +16,7 @@ function normalizeDomain(value) {
 
 const HOSTNAME = /^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
 const YEAR = /^(?:\d{4}|-)$/;
+const COUNTRY = /^(?:[A-Za-z]{2}|-)$/;
 
 /** Label-aware suffix match, so `awmf.org` covers `register.awmf.org` but not `fake-awmf.org`. */
 function domainMatches(domain, listed) {
@@ -36,11 +37,39 @@ function parsePolicyConfig(raw) {
   return { excludeDomains: excluded === undefined ? [] : domainList(excluded, 'excludeDomains') };
 }
 
-/** Same block for every search, so the source parsing and the agent's §5 read either prompt. */
+/** Same block for every search, so the source parsing reads either prompt. Year and country feed
+ * the notices the tool adds; the agent never sees the block. */
 const SOURCE_BLOCK_INSTRUCTIONS = [
   `Beende die Antwort IMMER mit ${SOURCE_BLOCK_MARKER} und danach einer Zeile pro Quelle,`,
   'Felder durch | getrennt, ohne weitere Zeichen:',
-  'Nummer (1, 2, 3 …)|Domain|Jahr oder -|Kurzbeschreibung',
+  'Nummer (1, 2, 3 …)|Domain|Jahr oder -|Land des Herausgebers als ISO-Code (DE, AT, US …) oder -|Kurzbeschreibung',
+];
+
+/** The answer goes to the user nearly verbatim, so it is shaped here rather than by the agent. */
+const GAP_INSTRUCTION =
+  'Liefert die Suche zu einem Teil der Frage nichts, schreibe „Die Websuche hat zu [Aspekt] keine ' +
+  'Angabe geliefert.“ und behaupte nie, eine Stelle äußere sich nicht.';
+
+const GENERAL_STYLE = [
+  'Schreibe knapp, Kernaussage zuerst, ohne Wiederholungen. Nenne im Text keine Dokumenttitel,',
+  'DOI, PMID oder Links.',
+  GAP_INSTRUCTION,
+];
+
+const CLINICAL_STYLE = [
+  'Schreibe knapp und sachlich, Kernaussage zuerst, ohne Wiederholungen; bei Überblicksfragen',
+  'höchstens etwa 300 Wörter und am Ende ein Angebot, einzelne Punkte zu vertiefen. Immer bleiben:',
+  'jede Dosierung mit ihrer Bedingung, Voraussetzungen, Ausnahmen, Kontraindikationen,',
+  'Warnhinweise, Definitionen und Hinweise auf Stand oder Off-label-Gebrauch.',
+  'Nenne im Text keine Dokumenttitel, Leitlinienklassen (S1, S2k, S3), Register-, Heft- oder',
+  'Bulletinnummern, PMID, DOI, Erscheinungsjahre von Quellen, Seitenzahlen oder Links. Für eine',
+  'AWMF-Leitlinie schreibe „laut AWMF-Leitlinie“; andere Stellen wie STIKO, ERC oder DGN nennst du.',
+  'Keine Einleitung wie „laut den einschlägigen Leitlinien“, nicht „offiziell“ oder „geprüft“.',
+  'Dosierungen, Schwellen- und Grenzwerte nur, wenn eine Leitlinie, Fachinformation, Behörde oder',
+  'Fachpublikation sie belegt. Stützen sie nur Apotheken, Praxen, Shops, Ratgeber- oder',
+  'Lernportale, lass sie weg und schreibe am Ende des Abschnitts „Weitere Angaben bitte der',
+  'Fachinformation entnehmen.“ Gelten Angaben nur für eine Gruppe (etwa Kinder), nenne sie.',
+  GAP_INSTRUCTION,
 ];
 
 /** No medical wording at all: Gemini otherwise opens with "keine medizinische Fragestellung". */
@@ -50,6 +79,8 @@ function buildGeneralPrompt(query) {
     'tatsächlich gefundene Quellen und belege Aussagen im Text mit [n]. Bevorzuge offizielle',
     'und seriöse Quellen. Schreibe nur die Antwort, ohne einzuordnen, um welche Art von',
     'Frage es sich handelt.',
+    '',
+    ...GENERAL_STYLE,
     '',
     ...SOURCE_BLOCK_INSTRUCTIONS,
     '',
@@ -80,6 +111,8 @@ function buildGroundingPrompt(query, { medical } = {}) {
     // Google attaches sources to a "no guideline exists" sentence too, which makes it look backed.
     'Findest du dort keine passende Leitlinie, schreibe nicht, dass es keine gibt, sondern',
     'beantworte die Frage mit den gefundenen Quellen.',
+    '',
+    ...CLINICAL_STYLE,
     '',
     ...SOURCE_BLOCK_INSTRUCTIONS,
     '',
@@ -112,12 +145,15 @@ function parseSourceBlock(text) {
     .map(([n, domain, ...rest], i) => {
       // Models drift from the format, e.g. slipping in an extra field, so locate the year.
       const y = rest.findIndex((field) => YEAR.test(field));
+      const afterYear = y >= 0 ? rest.slice(y + 1) : rest;
+      const hasLand = y >= 0 && COUNTRY.test(afterYear[0] ?? '');
       return {
         // `1.1.1`-style numbers would all parse as 1; only a plain integer counts.
         n: /^\d+$/.test(n) ? Number(n) : i + 1,
         domain: normalizeDomain(domain),
         jahr: y >= 0 && rest[y] !== '-' ? rest[y] : null,
-        beschreibung: (y >= 0 ? rest.slice(y + 1) : rest).join('|').trim() || null,
+        land: hasLand && afterYear[0] !== '-' ? afterYear[0].toUpperCase() : null,
+        beschreibung: (hasLand ? afterYear.slice(1) : afterYear).join('|').trim() || null,
       };
     });
 
@@ -158,6 +194,7 @@ function mergeSources({ sources, chunks, supports }) {
       domain: fresh.domain,
       uri: fresh.uri,
       jahr: s.jahr,
+      land: s.land ?? null,
       beschreibung: s.beschreibung,
     };
     named.push(entry);
@@ -171,7 +208,7 @@ function mergeSources({ sources, chunks, supports }) {
       continue;
     }
     seen.add(r.uri);
-    unnamed.push({ domain: r.domain, uri: r.uri, jahr: null, beschreibung: null });
+    unnamed.push({ domain: r.domain, uri: r.uri, jahr: null, land: null, beschreibung: null });
   }
 
   const entries = [...named, ...unnamed];
@@ -309,10 +346,101 @@ function anchorClaims({ text, supports, chunks, entries, numbering, turn = 0 }) 
   return out.trim();
 }
 
-function formatEntry(entry) {
-  return [`[${entry.domain}](${entry.uri})`, entry.jahr, entry.beschreibung]
-    .filter(Boolean)
-    .join(' · ');
+/** Identifiers the prompt forbids but models still write; the year stays, it may be content. */
+const IDENTIFIERS = [
+  /[ \t]*(?:doi:?\s*|https?:\/\/(?:dx\.)?doi\.org\/)10\.\d{4,9}\/[^\s)\]]+/gi,
+  /[ \t]*PMID:?\s*\d{5,9}/gi,
+  /[ \t]*(?:AWMF[- ]?)?(?:Register-?(?:nummer)?|Reg\.?-?\s?Nr\.?)\s*:?\s*\d{3}[-–/]\d{3}[A-Za-z]{0,2}/gi,
+  /[ \t]*https?:\/\/[^\s)\]]*[^\s)\].,;:!?]/g,
+];
+const MARKDOWN_LINK = /\[([^\]]+)\]\(https?:[^)\s]+\)/g;
+
+/** Links and catalogue numbers out of the answer text, then the brackets and commas they leave
+ * behind; anchors are never touched. */
+function scrubIdentifiers(body) {
+  let out = String(body ?? '').replace(MARKDOWN_LINK, '$1');
+  for (const pattern of IDENTIFIERS) {
+    out = out.replace(pattern, '');
+  }
+  return out
+    .replace(/[ \t]*\(\s*[,;]?\s*\)/g, '')
+    .replace(/\s*[,;]\s*\)/g, ')')
+    .replace(/\(\s*[,;]\s*/g, '(')
+    .replace(/[ \t]+([.,;:])/g, '$1')
+    .trim();
+}
+
+const STAND_NOTE = 'Die gefundenen Angaben geben möglicherweise nicht den aktuellen Stand wieder.';
+const STIKO_NOTE = 'Maßgeblich ist das jeweils aktuelle Epidemiologische Bulletin der STIKO.';
+const OUTDATED = /\b(?:abgelaufen|in Überarbeitung|wird (?:derzeit |aktuell )?überarbeitet)/i;
+const VACCINATION = /impf|stiko|vakzin|vaccin/i;
+const ANCHORED_ENTRY = /turn\d+search(\d+)/g;
+const regionNames = new Intl.DisplayNames(['de'], { type: 'region' });
+
+/** The model's country field, else the domain's country-code TLD (`.gov` is a US domain). */
+function countryOf(entry) {
+  if (entry.land) {
+    return entry.land;
+  }
+  const tld = entry.domain.split('.').pop();
+  if (tld === 'gov' || tld === 'mil') {
+    return 'US';
+  }
+  if (/^[a-z]{2}$/.test(tld)) {
+    return tld === 'uk' ? 'GB' : tld.toUpperCase();
+  }
+  return null;
+}
+
+function regionName(code) {
+  try {
+    return regionNames.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** Sentences the user must read with the answer: outdated or foreign sources, and the STIKO
+ * bulletin for vaccinations. Only sources the answer is anchored to count. */
+function answerNotices({ body, entries, query, now = new Date() }) {
+  const text = String(body ?? '');
+  const anchored = [...new Set([...text.matchAll(ANCHORED_ENTRY)].map((m) => Number(m[1])))]
+    .map((index) => entries?.[index])
+    .filter(Boolean);
+  const year = now.getFullYear();
+
+  const notices = [];
+  const old = anchored.some((e) => /^\d{4}$/.test(e.jahr ?? '') && year - Number(e.jahr) >= 4);
+  if (old || OUTDATED.test(text)) {
+    notices.push(STAND_NOTE);
+  }
+
+  const foreign = [
+    ...new Set(
+      anchored.map(countryOf).filter((code) => code && !['DE', 'EU', 'INT'].includes(code)),
+    ),
+  ];
+  if (foreign.length) {
+    notices.push(
+      `Ein Teil der Angaben stammt aus Quellen aus dem Ausland (${foreign.map(regionName).join(', ')}); ` +
+        'Zulassung und Empfehlungen können in Deutschland abweichen.',
+    );
+  }
+
+  return { lead: notices, end: VACCINATION.test(`${query ?? ''} ${text}`) ? [STIKO_NOTE] : [] };
+}
+
+/** Lead notices follow the first paragraph that is not a heading; closing ones end the text. */
+function withNotices(body, { lead = [], end = [] } = {}) {
+  const blocks = String(body ?? '').split(/\n{2,}/);
+  if (lead.length) {
+    const first = blocks.findIndex((b) => b.trim() && !/^\s*#/.test(b));
+    blocks.splice(first < 0 ? 0 : first + 1, 0, lead.join(' '));
+  }
+  if (end.length) {
+    blocks.push(end.join(' '));
+  }
+  return blocks.join('\n\n').trim();
 }
 
 /** The source list as LibreChat citation data: only the domain and link Google returned, so a chip
@@ -326,26 +454,14 @@ function toOrganicSources(entries) {
   }));
 }
 
-/** Never refuses: missing evidence is stated, not withheld. */
-function formatAnswer({ body, entries, dropped, grounded }) {
+/** Never refuses: missing evidence is stated, not withheld. The source list is not repeated in
+ * the text, since the Sources panel shows it from the artifact. */
+function formatAnswer({ body, grounded }) {
   const parts = [];
   if (!grounded) {
     parts.push('WARNUNG: Diese Antwort ist nicht durch eine Websuche belegt.');
   }
   parts.push(body || 'Es wurde kein Antworttext zurückgegeben.');
-
-  if (entries.length) {
-    parts.push(['Quellen:', ...entries.map((e, i) => `${i + 1}. ${formatEntry(e)}`)].join('\n'));
-  }
-
-  if (dropped.length) {
-    const one = dropped.length === 1;
-    parts.push(
-      `Hinweis: ${dropped.length} zitierte ${one ? 'Quelle wurde' : 'Quellen wurden'} entfernt, ` +
-        `weil sie nicht in den Suchergebnissen enthalten ${one ? 'war' : 'waren'}.`,
-    );
-  }
-
   return parts.join('\n\n');
 }
 
@@ -356,6 +472,9 @@ module.exports = {
   parseSourceBlock,
   mergeSources,
   anchorClaims,
+  scrubIdentifiers,
+  answerNotices,
+  withNotices,
   formatAnswer,
   toOrganicSources,
 };
