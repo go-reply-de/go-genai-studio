@@ -1,0 +1,100 @@
+# Only the workloads that use a store may reach it; every other pod in the
+# namespace is refused. Ingress only: kubelet probes come from the node and
+# are not affected.
+#
+# A one-off pod (migration, inspection) gets through with the label
+# store-client: "true".
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mongodb
+  namespace: ###_GKE_NAMESPACE###
+spec:
+  podSelector:
+    matchLabels:
+      app: mongodb
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              # monitoring-groups is deployed by go-genai-studio-monitoring.
+              - key: app
+                operator: In
+                values: [api, metrics-exporter, terms-reset, monitoring-groups]
+        - podSelector:
+            matchLabels:
+              store-client: "true"
+      ports:
+        - protocol: TCP
+          port: 27017
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: meilisearch
+  namespace: ###_GKE_NAMESPACE###
+spec:
+  podSelector:
+    matchLabels:
+      app: meilisearch
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api
+        - podSelector:
+            matchLabels:
+              store-client: "true"
+      ports:
+        - protocol: TCP
+          port: 7700
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vectordb
+  namespace: ###_GKE_NAMESPACE###
+spec:
+  podSelector:
+    matchLabels:
+      app: vectordb-###ENVIRONMENT###
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: rag
+        - podSelector:
+            matchLabels:
+              store-client: "true"
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rag
+  namespace: ###_GKE_NAMESPACE###
+spec:
+  podSelector:
+    matchLabels:
+      app: rag
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api
+        - podSelector:
+            matchLabels:
+              store-client: "true"
+      ports:
+        - protocol: TCP
+          port: 8000
