@@ -51,6 +51,8 @@ kind: FrontendConfig
 metadata:
   name: genai-studio-managed-ingress-###ENVIRONMENT###-frontend-config
 spec:
+  # TLS 1.2+ policy from terraform; deleted when the trigger sends none.
+  sslPolicy: ###_SSL_POLICY_NAME###
   redirectToHttps:
     enabled: true
     responseCodeName: "MOVED_PERMANENTLY_DEFAULT"

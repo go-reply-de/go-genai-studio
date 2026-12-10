@@ -68,6 +68,20 @@ steps:
         fi
         PROFILE_FILES="$${PROFILE_FILES} ./k8s/profiles/$$p.env"
       done
+      # The environment's own values from terraform (workload_overrides), applied
+      # last. Each key must exist in default.env, so a typo stops the build here.
+      if [ -n "${_WORKLOAD_OVERRIDES}" ]; then
+        OVERRIDES=/workspace/workload-overrides.env
+        printf '%s\n' "${_WORKLOAD_OVERRIDES}" | tr ',' '\n' > "$${OVERRIDES}"
+        while IFS='=' read -r k v; do
+          if ! grep -q "^$${k}=" ./k8s/profiles/default.env; then
+            echo "ERROR: _WORKLOAD_OVERRIDES sets '$${k}', which k8s/profiles/default.env does not define." >&2
+            exit 1
+          fi
+        done < "$${OVERRIDES}"
+        PROFILE_FILES="$${PROFILE_FILES} $${OVERRIDES}"
+        echo "workload overrides: ${_WORKLOAD_OVERRIDES}"
+      fi
       awk -F= '/^[A-Z_][A-Z0-9_]*=/ { v[$$1] = substr($$0, index($$0, "=") + 1) } \
                END { for (k in v) print k "=" v[k] }' $${PROFILE_FILES} > "$${RENDER_VARS}"
       echo "Rendering with profile '${_PROFILE}' ($$(wc -l < "$${RENDER_VARS}") values):"
@@ -129,6 +143,12 @@ steps:
         fi
         if [ -z "$${RENDERED_REDIS_URI}" ]; then
           sed -i -e "/###_REDIS_URI###/d" "$file"
+        fi
+        # Empty leaves the global load balancer on Google's default SSL policy.
+        if [ -z "${_SSL_POLICY_NAME}" ]; then
+          sed -i -e "/###_SSL_POLICY_NAME###/d" "$file"
+        else
+          sed -i -e "s|###_SSL_POLICY_NAME###|${_SSL_POLICY_NAME}|g" "$file"
         fi
 
         # Profile values go in unescaped; none of them contains | or &.
@@ -265,7 +285,7 @@ steps:
 
 - name: "gcr.io/cloud-builders/kubectl"
   id: 'Apply K8S components'
-  args: ["apply", "-f", "./k8s/env.yaml", "-f", "./k8s/mongodb.yaml", "-f", "./k8s/meilisearch.yaml", "-f", "./k8s/maintenance-page.yaml", "-f", "./k8s/metrics-exporter.yaml", "--namespace=${_GKE_NAMESPACE}"]
+  args: ["apply", "-f", "./k8s/env.yaml", "-f", "./k8s/network-policies.yaml", "-f", "./k8s/mongodb.yaml", "-f", "./k8s/meilisearch.yaml", "-f", "./k8s/maintenance-page.yaml", "-f", "./k8s/metrics-exporter.yaml", "--namespace=${_GKE_NAMESPACE}"]
   env:
     - "CLOUDSDK_CONTAINER_CLUSTER=${_GKE_CLUSTER_NAME}"
     - "CLOUDSDK_COMPUTE_REGION=$LOCATION"
@@ -590,6 +610,11 @@ substitutions:
   # Owned by terraform (self_managed_tls). Empty deletes spec.tls, which is the
   # correct behaviour for every environment on a ManagedCertificate.
   _TLS_SECRET_NAME: ""
+  # TLS 1.2+ policy terraform creates for every global Ingress. Empty only on
+  # a trigger not yet re-applied, which keeps Google's default (TLS 1.0 too).
+  _SSL_POLICY_NAME: ""
+  # Owned by terraform (workload_overrides): KEY=value,KEY=value over the profiles.
+  _WORKLOAD_OVERRIDES: ""
   # Empty in a sovereign environment, where terraform omits it and the
   # Ingress is never applied. The step above fails loudly if it is empty while
   # the global LB is on, rather than provisioning an ephemeral IP.
