@@ -45,42 +45,36 @@ const SOURCE_BLOCK_INSTRUCTIONS = [
   'Nummer (1, 2, 3 …)|Domain|Jahr oder -|Land des Herausgebers als ISO-Code (DE, AT, US …) oder -|Kurzbeschreibung',
 ];
 
-/** The answer goes to the user nearly verbatim, so it is shaped here rather than by the agent. */
+/** The answer goes to the user nearly verbatim, so it is shaped here rather than by the agent.
+ * DOI, PMID, register numbers and links are left to `scrubIdentifiers`, not the prompt. */
 const GAP_INSTRUCTION =
   'Liefert die Suche zu einem Teil der Frage nichts, schreibe „Die Websuche hat zu [Aspekt] keine ' +
   'Angabe geliefert.“ und behaupte nie, eine Stelle äußere sich nicht.';
 
-const GENERAL_STYLE = [
-  'Schreibe knapp, Kernaussage zuerst, ohne Wiederholungen. Nenne im Text keine Dokumenttitel,',
-  'DOI, PMID oder Links.',
-  GAP_INSTRUCTION,
-];
-
 const CLINICAL_STYLE = [
-  'Schreibe knapp und sachlich, Kernaussage zuerst, ohne Wiederholungen; bei Überblicksfragen',
-  'höchstens etwa 300 Wörter und am Ende ein Angebot, einzelne Punkte zu vertiefen. Immer bleiben:',
-  'jede Dosierung mit ihrer Bedingung, Voraussetzungen, Ausnahmen, Kontraindikationen,',
-  'Warnhinweise, Definitionen und Hinweise auf Stand oder Off-label-Gebrauch.',
-  'Nenne im Text keine Dokumenttitel, Leitlinienklassen (S1, S2k, S3), Register-, Heft- oder',
-  'Bulletinnummern, PMID, DOI, Erscheinungsjahre von Quellen, Seitenzahlen oder Links. Für eine',
-  'AWMF-Leitlinie schreibe „laut AWMF-Leitlinie“; andere Stellen wie STIKO, ERC oder DGN nennst du.',
-  'Keine Einleitung wie „laut den einschlägigen Leitlinien“, nicht „offiziell“ oder „geprüft“.',
-  'Dosierungen, Schwellen- und Grenzwerte nur, wenn eine Leitlinie, Fachinformation, Behörde oder',
-  'Fachpublikation sie belegt. Stützen sie nur Apotheken, Praxen, Shops, Ratgeber- oder',
-  'Lernportale, lass sie weg und schreibe am Ende des Abschnitts „Weitere Angaben bitte der',
-  'Fachinformation entnehmen.“ Gelten Angaben nur für eine Gruppe (etwa Kinder), nenne sie.',
+  // The length cap holds on Flash: without it answers ran ~40 % longer (A/B 14.12.).
+  'Schreibe knapp und sachlich, Kernaussage zuerst, ohne Wiederholungen; Überblicke',
+  'höchstens etwa 300 Wörter, am Ende ein Angebot zum Vertiefen. Immer bleiben: jede Dosierung mit',
+  'ihrer Bedingung, Voraussetzungen, Ausnahmen, Kontraindikationen, Warnhinweise, Definitionen und',
+  'Hinweise auf Stand oder Off-label-Gebrauch.',
+  'Im Text keine Dokumenttitel, Leitlinienklassen, Heft- oder Bulletinnummern, Erscheinungsjahre von',
+  'Quellen oder Seitenzahlen. Für eine AWMF-Leitlinie schreibe „laut AWMF-Leitlinie“; andere Stellen',
+  'wie STIKO, ERC oder DGN nennst du. Keine Einleitung wie „laut den einschlägigen Leitlinien“, nicht',
+  '„offiziell“ oder „geprüft“.',
+  'Dosierungen, Schwellen- und Grenzwerte nur mit Beleg aus Leitlinie, Fachinformation, Behörde oder',
+  'Fachpublikation. Stützen sie nur Apotheken, Praxen, Shops, Ratgeber- oder Lernportale, lass sie weg',
+  'und schreibe am Abschnittsende „Weitere Angaben bitte der Fachinformation entnehmen.“ Gelten',
+  'Angaben nur für eine Gruppe (etwa Kinder), nenne sie.',
   GAP_INSTRUCTION,
 ];
 
 /** No medical wording at all: Gemini otherwise opens with "keine medizinische Fragestellung". */
 function buildGeneralPrompt(query) {
   return [
-    'Beantworte die Frage auf Basis einer Websuche. Stütze die Antwort ausschließlich auf',
-    'tatsächlich gefundene Quellen und belege Aussagen im Text mit [n]. Bevorzuge offizielle',
-    'und seriöse Quellen. Schreibe nur die Antwort, ohne einzuordnen, um welche Art von',
-    'Frage es sich handelt.',
-    '',
-    ...GENERAL_STYLE,
+    'Beantworte die Frage per Websuche, nur mit tatsächlich gefundenen Quellen; belege Aussagen im',
+    'Text mit [n]. Bevorzuge offizielle und seriöse Quellen. Schreibe nur die Antwort, knapp,',
+    'Kernaussage zuerst, ohne Wiederholungen, ohne Dokumenttitel und ohne die Art der Frage einzuordnen.',
+    GAP_INSTRUCTION,
     '',
     ...SOURCE_BLOCK_INSTRUCTIONS,
     '',
@@ -95,22 +89,17 @@ function buildGroundingPrompt(query, { medical } = {}) {
     return buildGeneralPrompt(query);
   }
   return [
-    'Beantworte die medizinische Frage auf Basis einer Websuche. Stütze die Antwort',
-    'ausschließlich auf tatsächlich gefundene Quellen und belege Aussagen im Text mit [n].',
-    '',
-    'Bevorzuge in dieser Reihenfolge: Leitlinien medizinischer Fachgesellschaften',
-    '(z. B. AWMF, ESC, ERN), regulatorische und HTA-Quellen (z. B. G-BA, IQWiG, BfArM,',
-    'EMA, RKI), systematische Übersichtsarbeiten und Metaanalysen, Studien in',
-    'peer-reviewten Fachzeitschriften. Meide Patientenportale, Blogs und kommerzielle Seiten.',
-    'Wenn nur schwache Quellen verfügbar sind, antworte trotzdem, weise aber ausdrücklich',
-    'darauf hin, dass belastbare Evidenz fehlt.',
-    '',
-    'Suche zuerst nach der passenden Leitlinie im AWMF-Leitlinienregister (register.awmf.org)',
-    'und nach Veröffentlichungen der AWMF-Fachgesellschaften und stütze die Antwort vorrangig',
-    'darauf. Ergänze andere Quellen nur, wo diese nichts dazu sagen.',
+    'Beantworte die medizinische Frage per Websuche, nur mit tatsächlich gefundenen Quellen; belege',
+    'Aussagen im Text mit [n].',
+    'Suche zuerst im AWMF-Leitlinienregister (register.awmf.org) und bei den AWMF-Fachgesellschaften',
+    'und stütze dich vorrangig darauf; andere Quellen nur, wo diese nichts sagen, in dieser Reihenfolge:',
+    'Leitlinien weiterer Fachgesellschaften (z. B. ESC, ERN), Behörden und HTA (z. B. G-BA, IQWiG,',
+    'BfArM, EMA, RKI), systematische Reviews und Metaanalysen, peer-reviewte Studien. Meide',
+    'Patientenportale, Blogs und kommerzielle Seiten; gibt es nur schwache Quellen, sag, dass',
+    'belastbare Evidenz fehlt.',
     // Google attaches sources to a "no guideline exists" sentence too, which makes it look backed.
-    'Findest du dort keine passende Leitlinie, schreibe nicht, dass es keine gibt, sondern',
-    'beantworte die Frage mit den gefundenen Quellen.',
+    'Findest du keine passende Leitlinie, schreibe nicht, dass es keine gibt, sondern antworte mit den',
+    'gefundenen Quellen.',
     '',
     ...CLINICAL_STYLE,
     '',
