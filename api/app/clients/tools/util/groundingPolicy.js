@@ -58,8 +58,9 @@ const CLINICAL_STYLE = [
   'ihrer Bedingung, Voraussetzungen, Ausnahmen, Kontraindikationen, Warnhinweise, Definitionen und',
   'Hinweise auf Stand oder Off-label-Gebrauch.',
   'Im Text keine Dokumenttitel, Leitlinienklassen, Heft- oder Bulletinnummern, Erscheinungsjahre von',
-  'Quellen oder Seitenzahlen. Für eine AWMF-Leitlinie schreibe „laut AWMF-Leitlinie“; andere Stellen',
-  'wie STIKO, ERC oder DGN nennst du. Keine Einleitung wie „laut den einschlägigen Leitlinien“, nicht',
+  // No "laut AWMF-Leitlinie": the model put it on any guideline content, never once on an awmf.org
+  // source (14.12.). The source chips name each passage's real source instead.
+  'Quellen oder Seitenzahlen. Keine Einleitung wie „laut den einschlägigen Leitlinien“, nicht',
   '„offiziell“ oder „geprüft“.',
   'Dosierungen, Schwellen- und Grenzwerte nur mit Beleg aus Leitlinie, Fachinformation, Behörde oder',
   'Fachpublikation. Stützen sie nur Apotheken, Praxen, Shops, Ratgeber- oder Lernportale, lass sie weg',

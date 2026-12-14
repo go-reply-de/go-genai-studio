@@ -557,11 +557,17 @@ describe('buildGroundingPrompt', () => {
 
     expect(prompt).toMatch(/höchstens etwa 300 Wörter/);
     expect(prompt).toMatch(/keine Dokumenttitel, Leitlinienklassen/);
-    expect(prompt).toMatch(/„laut AWMF-Leitlinie“/);
     expect(prompt).toMatch(/Apotheken, Praxen, Shops[\s\S]*Fachinformation entnehmen/);
     expect(prompt).toMatch(/Die Websuche hat zu \[Aspekt\] keine Angabe geliefert/);
     expect(prompt).toMatch(/Keine Einleitung wie „laut den einschlägigen Leitlinien“/);
     expect(prompt).toMatch(/nur für eine Gruppe \(etwa Kinder\), nenne sie/);
+  });
+
+  test('never asks the search to name a body as the source of a passage', () => {
+    const prompt = buildGroundingPrompt('Wie wird Apixaban dosiert?');
+
+    expect(prompt).not.toMatch(/„laut AWMF-Leitlinie“/);
+    expect(prompt).not.toMatch(/nennst du/);
   });
 
   test('asks a non-medical search for the same source block as a medical one', () => {
