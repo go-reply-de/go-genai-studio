@@ -57,7 +57,6 @@ describe('parseSourceBlock', () => {
           n: 1,
           domain: 'awmf.org',
           jahr: '2023',
-          land: null,
           beschreibung: 'S2e-Leitlinie Schlaganfall',
         },
       ],
@@ -110,18 +109,6 @@ describe('parseSourceBlock', () => {
     expect(sources.map((s) => s.n)).toEqual([1, 2]);
   });
 
-  test('reads the country that follows the year', () => {
-    const { sources } = parseSourceBlock('A\n[[QUELLEN]]\n1|mayoclinic.org|2024|us|Ratgeber');
-
-    expect(sources[0]).toMatchObject({ jahr: '2024', land: 'US', beschreibung: 'Ratgeber' });
-  });
-
-  test('treats a dash as an unknown country', () => {
-    const { sources } = parseSourceBlock('A\n[[QUELLEN]]\n1|awmf.org|2023|-|S3');
-
-    expect(sources[0]).toMatchObject({ land: null, beschreibung: 'S3' });
-  });
-
   test('ignores a format template the model echoed back', () => {
     const { sources } = parseSourceBlock(
       'A\n[[QUELLEN]]\nNummer|Domain|Jahr oder -|Kurzbeschreibung\n1|rki.de|2024|STIKO',
@@ -152,7 +139,6 @@ describe('mergeSources', () => {
       domain: 'awmf.org',
       uri: 'stub-awmf.org',
       jahr: '2023',
-      land: null,
       beschreibung: 'x',
     });
   });
@@ -455,7 +441,7 @@ describe('scrubIdentifiers', () => {
 
 describe('answerNotices', () => {
   const now = new Date('2026-12-04T12:00:00Z');
-  const entry = (over) => ({ domain: 'awmf.org', jahr: '2025', land: 'DE', ...over });
+  const entry = (over) => ({ domain: 'awmf.org', jahr: '2025', ...over });
   const notices = (body, entries, query = 'Frage') => answerNotices({ body, entries, query, now });
 
   test('adds nothing for a current German source', () => {
@@ -473,24 +459,15 @@ describe('answerNotices', () => {
   });
 
   test('ignores an old source the answer is not anchored to', () => {
-    const entries = [entry(), entry({ jahr: '2015', land: 'US' })];
+    const entries = [entry(), entry({ jahr: '2015' })];
 
     expect(notices('A [turn0search0]', entries).lead).toEqual([]);
   });
 
-  test('names foreign countries from the source block or the domain', () => {
-    const entries = [entry({ land: 'CH' }), entry({ domain: 'nih.gov', land: null })];
+  test('adds no foreign-source notice, whatever the domain ending', () => {
+    const entries = [entry({ domain: 'nih.gov' }), entry({ domain: 'drinfo.ai' })];
 
-    expect(notices('A [turn0search0, turn0search1]', entries).lead).toEqual([
-      'Ein Teil der Angaben stammt aus Quellen aus dem Ausland (Schweiz, Vereinigte Staaten); ' +
-        'Zulassung und Empfehlungen können in Deutschland abweichen.',
-    ]);
-  });
-
-  test('treats .com and .org without a country field as unknown', () => {
-    expect(
-      notices('A [turn0search0]', [entry({ domain: 'example.org', land: null })]).lead,
-    ).toEqual([]);
+    expect(notices('A [turn0search0, turn0search1]', entries).lead).toEqual([]);
   });
 
   test('closes vaccination answers with the STIKO bulletin', () => {
@@ -568,6 +545,10 @@ describe('buildGroundingPrompt', () => {
 
     expect(prompt).not.toMatch(/„laut AWMF-Leitlinie“/);
     expect(prompt).not.toMatch(/nennst du/);
+  });
+
+  test('asks for no country in the source block', () => {
+    expect(buildGroundingPrompt('Wie wird Apixaban dosiert?')).not.toMatch(/Land des Herausgebers/);
   });
 
   test('asks a non-medical search for the same source block as a medical one', () => {

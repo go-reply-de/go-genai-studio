@@ -16,7 +16,6 @@ function normalizeDomain(value) {
 
 const HOSTNAME = /^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}$/u;
 const YEAR = /^(?:\d{4}|-)$/;
-const COUNTRY = /^(?:[A-Za-z]{2}|-)$/;
 
 /** Label-aware suffix match, so `awmf.org` covers `register.awmf.org` but not `fake-awmf.org`. */
 function domainMatches(domain, listed) {
@@ -37,12 +36,12 @@ function parsePolicyConfig(raw) {
   return { excludeDomains: excluded === undefined ? [] : domainList(excluded, 'excludeDomains') };
 }
 
-/** Same block for every search, so the source parsing reads either prompt. Year and country feed
- * the notices the tool adds; the agent never sees the block. */
+/** Same block for every search, so the source parsing reads either prompt. The year feeds the
+ * Stand notice the tool adds; the agent never sees the block. */
 const SOURCE_BLOCK_INSTRUCTIONS = [
   `Beende die Antwort IMMER mit ${SOURCE_BLOCK_MARKER} und danach einer Zeile pro Quelle,`,
   'Felder durch | getrennt, ohne weitere Zeichen:',
-  'Nummer (1, 2, 3 …)|Domain|Jahr oder -|Land des Herausgebers als ISO-Code (DE, AT, US …) oder -|Kurzbeschreibung',
+  'Nummer (1, 2, 3 …)|Domain|Jahr oder -|Kurzbeschreibung',
 ];
 
 /** The answer goes to the user nearly verbatim, so it is shaped here rather than by the agent.
@@ -52,14 +51,14 @@ const GAP_INSTRUCTION =
   'Angabe geliefert.“ und behaupte nie, eine Stelle äußere sich nicht.';
 
 const CLINICAL_STYLE = [
-  // The length cap holds on Flash: without it answers ran ~40 % longer (A/B 14.12.).
+  // The length cap holds on Flash; without it answers run about 40 % longer.
   'Schreibe knapp und sachlich, Kernaussage zuerst, ohne Wiederholungen; Überblicke',
   'höchstens etwa 300 Wörter, am Ende ein Angebot zum Vertiefen. Immer bleiben: jede Dosierung mit',
   'ihrer Bedingung, Voraussetzungen, Ausnahmen, Kontraindikationen, Warnhinweise, Definitionen und',
   'Hinweise auf Stand oder Off-label-Gebrauch.',
   'Im Text keine Dokumenttitel, Leitlinienklassen, Heft- oder Bulletinnummern, Erscheinungsjahre von',
-  // No "laut AWMF-Leitlinie": the model put it on any guideline content, never once on an awmf.org
-  // source (14.12.). The source chips name each passage's real source instead.
+  // No source labels such as "laut AWMF-Leitlinie": the model sets them on any guideline content,
+  // while the source chips name each passage's real source.
   'Quellen oder Seitenzahlen. Keine Einleitung wie „laut den einschlägigen Leitlinien“, nicht',
   '„offiziell“ oder „geprüft“.',
   'Dosierungen, Schwellen- und Grenzwerte nur mit Beleg aus Leitlinie, Fachinformation, Behörde oder',
@@ -135,15 +134,12 @@ function parseSourceBlock(text) {
     .map(([n, domain, ...rest], i) => {
       // Models drift from the format, e.g. slipping in an extra field, so locate the year.
       const y = rest.findIndex((field) => YEAR.test(field));
-      const afterYear = y >= 0 ? rest.slice(y + 1) : rest;
-      const hasLand = y >= 0 && COUNTRY.test(afterYear[0] ?? '');
       return {
         // `1.1.1`-style numbers would all parse as 1; only a plain integer counts.
         n: /^\d+$/.test(n) ? Number(n) : i + 1,
         domain: normalizeDomain(domain),
         jahr: y >= 0 && rest[y] !== '-' ? rest[y] : null,
-        land: hasLand && afterYear[0] !== '-' ? afterYear[0].toUpperCase() : null,
-        beschreibung: (hasLand ? afterYear.slice(1) : afterYear).join('|').trim() || null,
+        beschreibung: (y >= 0 ? rest.slice(y + 1) : rest).join('|').trim() || null,
       };
     });
 
@@ -184,7 +180,6 @@ function mergeSources({ sources, chunks, supports }) {
       domain: fresh.domain,
       uri: fresh.uri,
       jahr: s.jahr,
-      land: s.land ?? null,
       beschreibung: s.beschreibung,
     };
     named.push(entry);
@@ -198,7 +193,7 @@ function mergeSources({ sources, chunks, supports }) {
       continue;
     }
     seen.add(r.uri);
-    unnamed.push({ domain: r.domain, uri: r.uri, jahr: null, land: null, beschreibung: null });
+    unnamed.push({ domain: r.domain, uri: r.uri, jahr: null, beschreibung: null });
   }
 
   const entries = [...named, ...unnamed];
@@ -365,33 +360,9 @@ const STIKO_NOTE = 'Maßgeblich ist das jeweils aktuelle Epidemiologische Bullet
 const OUTDATED = /\b(?:abgelaufen|in Überarbeitung|wird (?:derzeit |aktuell )?überarbeitet)/i;
 const VACCINATION = /impf|stiko|vakzin|vaccin/i;
 const ANCHORED_ENTRY = /turn\d+search(\d+)/g;
-const regionNames = new Intl.DisplayNames(['de'], { type: 'region' });
-
-/** The model's country field, else the domain's country-code TLD (`.gov` is a US domain). */
-function countryOf(entry) {
-  if (entry.land) {
-    return entry.land;
-  }
-  const tld = entry.domain.split('.').pop();
-  if (tld === 'gov' || tld === 'mil') {
-    return 'US';
-  }
-  if (/^[a-z]{2}$/.test(tld)) {
-    return tld === 'uk' ? 'GB' : tld.toUpperCase();
-  }
-  return null;
-}
-
-function regionName(code) {
-  try {
-    return regionNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-/** Sentences the user must read with the answer: outdated or foreign sources, and the STIKO
- * bulletin for vaccinations. Only sources the answer is anchored to count. */
+/** Sentences the user must read with the answer: outdated sources and the STIKO bulletin for
+ * vaccinations. No foreign-source notice: a publisher's country can only be guessed from the model
+ * or the domain ending, and `.ai` reads as Anguilla. Only sources the answer is anchored to count. */
 function answerNotices({ body, entries, query, now = new Date() }) {
   const text = String(body ?? '');
   const anchored = [...new Set([...text.matchAll(ANCHORED_ENTRY)].map((m) => Number(m[1])))]
@@ -403,18 +374,6 @@ function answerNotices({ body, entries, query, now = new Date() }) {
   const old = anchored.some((e) => /^\d{4}$/.test(e.jahr ?? '') && year - Number(e.jahr) >= 4);
   if (old || OUTDATED.test(text)) {
     notices.push(STAND_NOTE);
-  }
-
-  const foreign = [
-    ...new Set(
-      anchored.map(countryOf).filter((code) => code && !['DE', 'EU', 'INT'].includes(code)),
-    ),
-  ];
-  if (foreign.length) {
-    notices.push(
-      `Ein Teil der Angaben stammt aus Quellen aus dem Ausland (${foreign.map(regionName).join(', ')}); ` +
-        'Zulassung und Empfehlungen können in Deutschland abweichen.',
-    );
   }
 
   return { lead: notices, end: VACCINATION.test(`${query ?? ''} ${text}`) ? [STIKO_NOTE] : [] };
