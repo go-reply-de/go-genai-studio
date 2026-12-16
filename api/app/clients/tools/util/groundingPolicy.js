@@ -36,20 +36,45 @@ function parsePolicyConfig(raw) {
   return { excludeDomains: excluded === undefined ? [] : domainList(excluded, 'excludeDomains') };
 }
 
-/** Same block for every search, so the source parsing and the agent's §5 read either prompt. */
+/** Same block for every search, so the source parsing reads either prompt. The year feeds the
+ * Stand notice the tool adds; the agent never sees the block. */
 const SOURCE_BLOCK_INSTRUCTIONS = [
   `Beende die Antwort IMMER mit ${SOURCE_BLOCK_MARKER} und danach einer Zeile pro Quelle,`,
   'Felder durch | getrennt, ohne weitere Zeichen:',
   'Nummer (1, 2, 3 …)|Domain|Jahr oder -|Kurzbeschreibung',
 ];
 
+/** The answer goes to the user nearly verbatim, so it is shaped here rather than by the agent.
+ * DOI, PMID, register numbers and links are left to `scrubIdentifiers`, not the prompt. */
+const GAP_INSTRUCTION =
+  'Liefert die Suche zu einem Teil der Frage nichts, schreibe „Die Websuche hat zu [Aspekt] keine ' +
+  'Angabe geliefert.“ und behaupte nie, eine Stelle äußere sich nicht.';
+
+const CLINICAL_STYLE = [
+  // The length cap holds on Flash; without it answers run about 40 % longer.
+  'Schreibe knapp und sachlich, Kernaussage zuerst, ohne Wiederholungen; Überblicke',
+  'höchstens etwa 300 Wörter, am Ende ein Angebot zum Vertiefen. Immer bleiben: jede Dosierung mit',
+  'ihrer Bedingung, Voraussetzungen, Ausnahmen, Kontraindikationen, Warnhinweise, Definitionen und',
+  'Hinweise auf Stand oder Off-label-Gebrauch.',
+  'Im Text keine Dokumenttitel, Leitlinienklassen, Heft- oder Bulletinnummern, Erscheinungsjahre von',
+  // No source labels such as "laut AWMF-Leitlinie": the model sets them on any guideline content,
+  // while the source chips name each passage's real source.
+  'Quellen oder Seitenzahlen. Keine Einleitung wie „laut den einschlägigen Leitlinien“, nicht',
+  '„offiziell“ oder „geprüft“.',
+  'Dosierungen, Schwellen- und Grenzwerte nur mit Beleg aus Leitlinie, Fachinformation, Behörde oder',
+  'Fachpublikation. Stützen sie nur Apotheken, Praxen, Shops, Ratgeber- oder Lernportale, lass sie weg',
+  'und schreibe am Abschnittsende „Weitere Angaben bitte der Fachinformation entnehmen.“ Gelten',
+  'Angaben nur für eine Gruppe (etwa Kinder), nenne sie.',
+  GAP_INSTRUCTION,
+];
+
 /** No medical wording at all: Gemini otherwise opens with "keine medizinische Fragestellung". */
 function buildGeneralPrompt(query) {
   return [
-    'Beantworte die Frage auf Basis einer Websuche. Stütze die Antwort ausschließlich auf',
-    'tatsächlich gefundene Quellen und belege Aussagen im Text mit [n]. Bevorzuge offizielle',
-    'und seriöse Quellen. Schreibe nur die Antwort, ohne einzuordnen, um welche Art von',
-    'Frage es sich handelt.',
+    'Beantworte die Frage per Websuche, nur mit tatsächlich gefundenen Quellen; belege Aussagen im',
+    'Text mit [n]. Bevorzuge offizielle und seriöse Quellen. Schreibe nur die Antwort, knapp,',
+    'Kernaussage zuerst, ohne Wiederholungen, ohne Dokumenttitel und ohne die Art der Frage einzuordnen.',
+    GAP_INSTRUCTION,
     '',
     ...SOURCE_BLOCK_INSTRUCTIONS,
     '',
@@ -64,22 +89,19 @@ function buildGroundingPrompt(query, { medical } = {}) {
     return buildGeneralPrompt(query);
   }
   return [
-    'Beantworte die medizinische Frage auf Basis einer Websuche. Stütze die Antwort',
-    'ausschließlich auf tatsächlich gefundene Quellen und belege Aussagen im Text mit [n].',
-    '',
-    'Bevorzuge in dieser Reihenfolge: Leitlinien medizinischer Fachgesellschaften',
-    '(z. B. AWMF, ESC, ERN), regulatorische und HTA-Quellen (z. B. G-BA, IQWiG, BfArM,',
-    'EMA, RKI), systematische Übersichtsarbeiten und Metaanalysen, Studien in',
-    'peer-reviewten Fachzeitschriften. Meide Patientenportale, Blogs und kommerzielle Seiten.',
-    'Wenn nur schwache Quellen verfügbar sind, antworte trotzdem, weise aber ausdrücklich',
-    'darauf hin, dass belastbare Evidenz fehlt.',
-    '',
-    'Suche zuerst nach der passenden Leitlinie im AWMF-Leitlinienregister (register.awmf.org)',
-    'und nach Veröffentlichungen der AWMF-Fachgesellschaften und stütze die Antwort vorrangig',
-    'darauf. Ergänze andere Quellen nur, wo diese nichts dazu sagen.',
+    'Beantworte die medizinische Frage per Websuche, nur mit tatsächlich gefundenen Quellen; belege',
+    'Aussagen im Text mit [n].',
+    'Suche zuerst im AWMF-Leitlinienregister (register.awmf.org) und bei den AWMF-Fachgesellschaften',
+    'und stütze dich vorrangig darauf; andere Quellen nur, wo diese nichts sagen, in dieser Reihenfolge:',
+    'Leitlinien weiterer Fachgesellschaften (z. B. ESC, ERN), Behörden und HTA (z. B. G-BA, IQWiG,',
+    'BfArM, EMA, RKI), systematische Reviews und Metaanalysen, peer-reviewte Studien. Meide',
+    'Patientenportale, Blogs und kommerzielle Seiten; gibt es nur schwache Quellen, sag, dass',
+    'belastbare Evidenz fehlt.',
     // Google attaches sources to a "no guideline exists" sentence too, which makes it look backed.
-    'Findest du dort keine passende Leitlinie, schreibe nicht, dass es keine gibt, sondern',
-    'beantworte die Frage mit den gefundenen Quellen.',
+    'Findest du keine passende Leitlinie, schreibe nicht, dass es keine gibt, sondern antworte mit den',
+    'gefundenen Quellen.',
+    '',
+    ...CLINICAL_STYLE,
     '',
     ...SOURCE_BLOCK_INSTRUCTIONS,
     '',
@@ -309,10 +331,65 @@ function anchorClaims({ text, supports, chunks, entries, numbering, turn = 0 }) 
   return out.trim();
 }
 
-function formatEntry(entry) {
-  return [`[${entry.domain}](${entry.uri})`, entry.jahr, entry.beschreibung]
-    .filter(Boolean)
-    .join(' · ');
+/** Identifiers the prompt forbids but models still write; the year stays, it may be content. */
+const IDENTIFIERS = [
+  /[ \t]*(?:doi:?\s*|https?:\/\/(?:dx\.)?doi\.org\/)10\.\d{4,9}\/[^\s)\]]+/gi,
+  /[ \t]*PMID:?\s*\d{5,9}/gi,
+  /[ \t]*(?:AWMF[- ]?)?(?:Register-?(?:nummer)?|Reg\.?-?\s?Nr\.?)\s*:?\s*\d{3}[-–/]\d{3}[A-Za-z]{0,2}/gi,
+  /[ \t]*https?:\/\/[^\s)\]]*[^\s)\].,;:!?]/g,
+];
+const MARKDOWN_LINK = /\[([^\]]+)\]\(https?:[^)\s]+\)/g;
+
+/** Links and catalogue numbers out of the answer text, then the brackets and commas they leave
+ * behind; anchors are never touched. */
+function scrubIdentifiers(body) {
+  let out = String(body ?? '').replace(MARKDOWN_LINK, '$1');
+  for (const pattern of IDENTIFIERS) {
+    out = out.replace(pattern, '');
+  }
+  return out
+    .replace(/[ \t]*\(\s*[,;]?\s*\)/g, '')
+    .replace(/\s*[,;]\s*\)/g, ')')
+    .replace(/\(\s*[,;]\s*/g, '(')
+    .replace(/[ \t]+([.,;:])/g, '$1')
+    .trim();
+}
+
+const STAND_NOTE = 'Die gefundenen Angaben geben möglicherweise nicht den aktuellen Stand wieder.';
+const STIKO_NOTE = 'Maßgeblich ist das jeweils aktuelle Epidemiologische Bulletin der STIKO.';
+const OUTDATED = /\b(?:abgelaufen|in Überarbeitung|wird (?:derzeit |aktuell )?überarbeitet)/i;
+const VACCINATION = /impf|stiko|vakzin|vaccin/i;
+const ANCHORED_ENTRY = /turn\d+search(\d+)/g;
+/** Sentences the user must read with the answer: outdated sources and the STIKO bulletin for
+ * vaccinations. No foreign-source notice: a publisher's country can only be guessed from the model
+ * or the domain ending, and `.ai` reads as Anguilla. Only sources the answer is anchored to count. */
+function answerNotices({ body, entries, query, now = new Date() }) {
+  const text = String(body ?? '');
+  const anchored = [...new Set([...text.matchAll(ANCHORED_ENTRY)].map((m) => Number(m[1])))]
+    .map((index) => entries?.[index])
+    .filter(Boolean);
+  const year = now.getFullYear();
+
+  const notices = [];
+  const old = anchored.some((e) => /^\d{4}$/.test(e.jahr ?? '') && year - Number(e.jahr) >= 4);
+  if (old || OUTDATED.test(text)) {
+    notices.push(STAND_NOTE);
+  }
+
+  return { lead: notices, end: VACCINATION.test(`${query ?? ''} ${text}`) ? [STIKO_NOTE] : [] };
+}
+
+/** Lead notices follow the first paragraph that is not a heading; closing ones end the text. */
+function withNotices(body, { lead = [], end = [] } = {}) {
+  const blocks = String(body ?? '').split(/\n{2,}/);
+  if (lead.length) {
+    const first = blocks.findIndex((b) => b.trim() && !/^\s*#/.test(b));
+    blocks.splice(first < 0 ? 0 : first + 1, 0, lead.join(' '));
+  }
+  if (end.length) {
+    blocks.push(end.join(' '));
+  }
+  return blocks.join('\n\n').trim();
 }
 
 /** The source list as LibreChat citation data: only the domain and link Google returned, so a chip
@@ -326,26 +403,14 @@ function toOrganicSources(entries) {
   }));
 }
 
-/** Never refuses: missing evidence is stated, not withheld. */
-function formatAnswer({ body, entries, dropped, grounded }) {
+/** Never refuses: missing evidence is stated, not withheld. The source list is not repeated in
+ * the text, since the Sources panel shows it from the artifact. */
+function formatAnswer({ body, grounded }) {
   const parts = [];
   if (!grounded) {
     parts.push('WARNUNG: Diese Antwort ist nicht durch eine Websuche belegt.');
   }
   parts.push(body || 'Es wurde kein Antworttext zurückgegeben.');
-
-  if (entries.length) {
-    parts.push(['Quellen:', ...entries.map((e, i) => `${i + 1}. ${formatEntry(e)}`)].join('\n'));
-  }
-
-  if (dropped.length) {
-    const one = dropped.length === 1;
-    parts.push(
-      `Hinweis: ${dropped.length} zitierte ${one ? 'Quelle wurde' : 'Quellen wurden'} entfernt, ` +
-        `weil sie nicht in den Suchergebnissen enthalten ${one ? 'war' : 'waren'}.`,
-    );
-  }
-
   return parts.join('\n\n');
 }
 
@@ -356,6 +421,9 @@ module.exports = {
   parseSourceBlock,
   mergeSources,
   anchorClaims,
+  scrubIdentifiers,
+  answerNotices,
+  withNotices,
   formatAnswer,
   toOrganicSources,
 };

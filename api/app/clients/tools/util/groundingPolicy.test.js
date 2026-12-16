@@ -3,6 +3,9 @@ const {
   parseSourceBlock,
   mergeSources,
   anchorClaims,
+  scrubIdentifiers,
+  answerNotices,
+  withNotices,
   formatAnswer,
   buildGroundingPrompt,
 } = require('./groundingPolicy');
@@ -50,7 +53,12 @@ describe('parseSourceBlock', () => {
     expect(parseSourceBlock(text)).toEqual({
       body: 'Thrombolyse bis 4,5 h [1].',
       sources: [
-        { n: 1, domain: 'awmf.org', jahr: '2023', beschreibung: 'S2e-Leitlinie Schlaganfall' },
+        {
+          n: 1,
+          domain: 'awmf.org',
+          jahr: '2023',
+          beschreibung: 'S2e-Leitlinie Schlaganfall',
+        },
       ],
     });
   });
@@ -386,42 +394,100 @@ describe('anchorClaims', () => {
 });
 
 describe('formatAnswer', () => {
-  const entry = (over) => ({
-    domain: 'awmf.org',
-    uri: 'stub-a',
-    jahr: '2023',
-    beschreibung: 'S3',
-    ...over,
-  });
-  const lineFor = (out, domain) => out.split('\n').find((l) => l.includes(`[${domain}](`));
-  const answer = (over) =>
-    formatAnswer({ body: 'A', entries: [entry()], dropped: [], grounded: true, ...over });
-
-  test('links each source by its domain with year and description', () => {
-    const line = lineFor(answer({}), 'awmf.org');
-
-    expect(line).toBe('1. [awmf.org](stub-a) · 2023 · S3');
-  });
-
   test('does not warn when a search backed the answer', () => {
-    expect(answer({})).not.toMatch(/WARNUNG/);
+    expect(formatAnswer({ body: 'A', grounded: true })).toBe('A');
   });
 
-  test('never rates a source as verified, checked or unverified', () => {
-    const out = answer({ entries: [entry(), entry({ domain: 'esur-cm.org', uri: 'stub-e' })] });
-
-    expect(out).not.toMatch(/verifiziert|Register|geprüft/);
+  test('leaves the source list to the Sources panel', () => {
+    expect(formatAnswer({ body: 'A [turn0search0]', grounded: true })).not.toMatch(
+      /Quellen:|Hinweis:|\]\(/,
+    );
   });
 
   test('answers with a warning rather than refusing when no search backed the answer', () => {
-    const out = answer({ body: 'Aus dem Gedächtnis.', entries: [], grounded: false });
+    const out = formatAnswer({ body: 'Aus dem Gedächtnis.', grounded: false });
 
     expect(out).toContain('Aus dem Gedächtnis.');
-    expect(out).toMatch(/WARNUNG/);
+    expect(out).toMatch(/^WARNUNG/);
+  });
+});
+
+describe('scrubIdentifiers', () => {
+  test('drops DOI, PMID and register numbers but keeps the anchor', () => {
+    const body =
+      'Apixaban 5 mg zweimal täglich (doi:10.1056/NEJMoa1107039; PMID 21870978). [turn0search0]';
+
+    expect(scrubIdentifiers(body)).toBe('Apixaban 5 mg zweimal täglich. [turn0search0]');
   });
 
-  test('says how many cited sources were removed as unverifiable', () => {
-    expect(answer({ dropped: [{ domain: 'erfunden.de' }] })).toMatch(/1 zitierte Quelle.*entfernt/);
+  test('drops an AWMF register number inside a longer bracket', () => {
+    expect(scrubIdentifiers('laut AWMF-Leitlinie (S3, AWMF-Registernummer 020-020) gilt')).toBe(
+      'laut AWMF-Leitlinie (S3) gilt',
+    );
+  });
+
+  test('turns links into their text and removes bare URLs', () => {
+    expect(scrubIdentifiers('Siehe [RKI](https://www.rki.de/x) und https://stiko.de/y.')).toBe(
+      'Siehe RKI und.',
+    );
+  });
+
+  test('keeps years that are part of the content', () => {
+    expect(scrubIdentifiers('Seit 2021 gilt die Empfehlung.')).toBe(
+      'Seit 2021 gilt die Empfehlung.',
+    );
+  });
+});
+
+describe('answerNotices', () => {
+  const now = new Date('2026-12-04T12:00:00Z');
+  const entry = (over) => ({ domain: 'awmf.org', jahr: '2025', ...over });
+  const notices = (body, entries, query = 'Frage') => answerNotices({ body, entries, query, now });
+
+  test('adds nothing for a current German source', () => {
+    expect(notices('A [turn0search0]', [entry()])).toEqual({ lead: [], end: [] });
+  });
+
+  test('flags a source four or more years old', () => {
+    expect(notices('A [turn0search0]', [entry({ jahr: '2022' })]).lead).toEqual([
+      'Die gefundenen Angaben geben möglicherweise nicht den aktuellen Stand wieder.',
+    ]);
+  });
+
+  test('flags a recommendation the text calls expired or under revision', () => {
+    expect(notices('Die Leitlinie ist abgelaufen. [turn0search0]', [entry()]).lead).toHaveLength(1);
+  });
+
+  test('ignores an old source the answer is not anchored to', () => {
+    const entries = [entry(), entry({ jahr: '2015' })];
+
+    expect(notices('A [turn0search0]', entries).lead).toEqual([]);
+  });
+
+  test('adds no foreign-source notice, whatever the domain ending', () => {
+    const entries = [entry({ domain: 'nih.gov' }), entry({ domain: 'drinfo.ai' })];
+
+    expect(notices('A [turn0search0, turn0search1]', entries).lead).toEqual([]);
+  });
+
+  test('closes vaccination answers with the STIKO bulletin', () => {
+    expect(notices('A [turn0search0]', [entry()], 'Pneumokokken Impfung Erwachsene').end).toEqual([
+      'Maßgeblich ist das jeweils aktuelle Epidemiologische Bulletin der STIKO.',
+    ]);
+  });
+});
+
+describe('withNotices', () => {
+  test('puts lead notices after the first paragraph and closing ones at the end', () => {
+    const body = '## Dosierung\n\nErster Absatz.\n\nZweiter Absatz.';
+
+    expect(withNotices(body, { lead: ['Hinweis.'], end: ['Schluss.'] })).toBe(
+      '## Dosierung\n\nErster Absatz.\n\nHinweis.\n\nZweiter Absatz.\n\nSchluss.',
+    );
+  });
+
+  test('leaves the text alone without notices', () => {
+    expect(withNotices('A\n\nB', { lead: [], end: [] })).toBe('A\n\nB');
   });
 });
 
@@ -461,6 +527,28 @@ describe('buildGroundingPrompt', () => {
 
     expect(prompt).toContain(`Frage: ${query}`);
     expect(prompt).not.toMatch(/medizin|AWMF|Leitlinie|Evidenz/i);
+  });
+
+  test('tells the search how the answer must read', () => {
+    const prompt = buildGroundingPrompt('Wie wird Apixaban dosiert?');
+
+    expect(prompt).toMatch(/höchstens etwa 300 Wörter/);
+    expect(prompt).toMatch(/keine Dokumenttitel, Leitlinienklassen/);
+    expect(prompt).toMatch(/Apotheken, Praxen, Shops[\s\S]*Fachinformation entnehmen/);
+    expect(prompt).toMatch(/Die Websuche hat zu \[Aspekt\] keine Angabe geliefert/);
+    expect(prompt).toMatch(/Keine Einleitung wie „laut den einschlägigen Leitlinien“/);
+    expect(prompt).toMatch(/nur für eine Gruppe \(etwa Kinder\), nenne sie/);
+  });
+
+  test('never asks the search to name a body as the source of a passage', () => {
+    const prompt = buildGroundingPrompt('Wie wird Apixaban dosiert?');
+
+    expect(prompt).not.toMatch(/„laut AWMF-Leitlinie“/);
+    expect(prompt).not.toMatch(/nennst du/);
+  });
+
+  test('asks for no country in the source block', () => {
+    expect(buildGroundingPrompt('Wie wird Apixaban dosiert?')).not.toMatch(/Land des Herausgebers/);
   });
 
   test('asks a non-medical search for the same source block as a medical one', () => {

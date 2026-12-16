@@ -20,6 +20,9 @@ const {
   parseSourceBlock,
   mergeSources,
   anchorClaims,
+  scrubIdentifiers,
+  answerNotices,
+  withNotices,
   formatAnswer,
   toOrganicSources,
 } = require('../util/groundingPolicy');
@@ -290,11 +293,17 @@ class WebGroundingEnterprise extends Tool {
       const { text, chunks, supports } = await this._search(query, medical, config);
       const { sources } = parseSourceBlock(text);
       const { entries, dropped, numbering } = mergeSources({ sources, chunks, supports });
+      if (dropped.length) {
+        logger.info(
+          `[WebGroundingEnterprise] dropped ${dropped.length} cited source(s) the search never returned`,
+        );
+      }
 
+      const anchored = scrubIdentifiers(
+        anchorClaims({ text, supports, chunks, entries, numbering, turn }),
+      );
       const answer = formatAnswer({
-        body: anchorClaims({ text, supports, chunks, entries, numbering, turn }),
-        entries,
-        dropped,
+        body: withNotices(anchored, answerNotices({ body: anchored, entries, query })),
         grounded: resultDomains(chunks).length > 0,
       });
       if (!entries.length) {
