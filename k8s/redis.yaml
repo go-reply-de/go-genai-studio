@@ -26,7 +26,9 @@ spec:
     spec:
       containers:
         - name: redis
-          image: redis:7.4-alpine
+          # Pinned by digest: the pod pulls from Docker Hub on every reschedule, and a
+          # floating tag can return a different image at night with nobody watching.
+          image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
           # An empty requirepass turns auth off, and a secret without a version
           # arrives here as "": refuse to start instead.
           command:
